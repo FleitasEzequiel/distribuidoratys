@@ -1,7 +1,8 @@
 'use server'
 
-import { updateTag } from 'next/cache';
+import { revalidatePath, updateTag } from 'next/cache';
 import { createClient } from '@/lib/supabase/client';
+import { OrderStatus } from '@/lib/orders';
 
 const supabase = await createClient();
 
@@ -125,5 +126,28 @@ export async function eliminarProducto(id: string) {
     } catch (error: any) {
         console.error("Error en eliminarProducto:", error);
         return { success: false, message: error.message || "Error inesperado al intentar eliminar el producto." };
+    }
+}
+
+const VALID_ORDER_STATUSES: OrderStatus[] = ['Pendiente', 'Armado', 'Enviado'];
+
+export async function actualizarEstadoPedido(orderId: number, nuevoEstado: OrderStatus) {
+    try {
+        if (!VALID_ORDER_STATUSES.includes(nuevoEstado)) {
+            return { success: false, message: "Estado de pedido inválido." };
+        }
+
+        const { error } = await supabase
+            .from('pedidos')
+            .update({ estado: nuevoEstado })
+            .eq('id', orderId);
+
+        if (error) return { success: false, message: error.message };
+
+        revalidatePath('/admin');
+        return { success: true };
+    } catch (error: any) {
+        console.error("Error en actualizarEstadoPedido:", error);
+        return { success: false, message: error.message || "Error inesperado al actualizar el estado del pedido." };
     }
 }

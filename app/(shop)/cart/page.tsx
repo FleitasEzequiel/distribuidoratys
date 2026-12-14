@@ -5,12 +5,62 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
 import { CheckoutModal } from "@/components/CartPage/CheckoutModal";
+import { validateCouponCode } from "./actions";
+import { formatCouponBenefit } from "@/lib/coupons";
 
 
 export default function CartPage() {
-    const { cart, updateQuantity, removeItem, totalItems, totalPrice, clearCart } = useCart();
+    const {
+        cart,
+        updateQuantity,
+        removeItem,
+        totalItems,
+        subtotal,
+        discountAmount,
+        totalPrice,
+        appliedCoupon,
+        applyCoupon,
+        removeCoupon,
+        clearCart,
+    } = useCart();
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [deliveryMethod, setDeliveryMethod] = useState<'pickup' | 'delivery'>('delivery');
+    const [couponInput, setCouponInput] = useState('');
+    const [couponError, setCouponError] = useState<string | null>(null);
+    const [couponSuccess, setCouponSuccess] = useState<string | null>(null);
+    const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
+
+    const handleApplyCoupon = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!couponInput.trim() || isValidatingCoupon) return;
+
+        setIsValidatingCoupon(true);
+        setCouponError(null);
+        setCouponSuccess(null);
+
+        try {
+            const result = await validateCouponCode(couponInput, subtotal);
+            if (result.valid && result.coupon) {
+                applyCoupon(result.coupon);
+                setCouponInput('');
+                setCouponSuccess(result.message);
+            } else {
+                setCouponError(result.message);
+            }
+        } catch {
+            setCouponError('No pudimos validar el cupón. Intentá nuevamente.');
+        } finally {
+            setIsValidatingCoupon(false);
+        }
+    };
+
+    const handleRemoveCoupon = () => {
+        removeCoupon();
+        setCouponError(null);
+        setCouponSuccess(null);
+    };
+
+    const belowMinPurchase = Boolean(appliedCoupon?.minPurchase && subtotal < appliedCoupon.minPurchase);
 
     return (
         <div className="bg-background dark:bg-slate-900 font-manrope text-foreground dark:text-white antialiased min-h-screen flex flex-col relative transition-colors duration-300">
@@ -22,6 +72,9 @@ export default function CartPage() {
                 setDeliveryMethod={setDeliveryMethod}
                 cart={cart}
                 clearCart={clearCart}
+                subtotal={subtotal}
+                discountAmount={discountAmount}
+                appliedCoupon={appliedCoupon}
                 totalPrice={totalPrice}
             />
 
@@ -123,20 +176,112 @@ export default function CartPage() {
                                         ))}
                                     </div>
 
+                                    {/* Código de descuento */}
+                                    <div className="pt-4 border-t border-slate-100 dark:border-slate-700 space-y-2.5">
+                                        <label
+                                            htmlFor="coupon-code"
+                                            className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                                        >
+                                            <span className="material-symbols-outlined text-[16px] text-primary">local_offer</span>
+                                            Código de descuento
+                                        </label>
+
+                                        {appliedCoupon ? (
+                                            <div className="space-y-2">
+                                                <div className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 border ${belowMinPurchase ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800/60' : 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800/60'}`}>
+                                                    <div className="flex items-center gap-2 min-w-0">
+                                                        <span className={`material-symbols-outlined text-lg shrink-0 ${belowMinPurchase ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                                            {belowMinPurchase ? 'warning' : 'check_circle'}
+                                                        </span>
+                                                        <div className="min-w-0">
+                                                            <p className={`text-xs font-black tracking-wide truncate ${belowMinPurchase ? 'text-amber-800 dark:text-amber-300' : 'text-emerald-800 dark:text-emerald-300'}`}>
+                                                                {appliedCoupon.code} · {formatCouponBenefit(appliedCoupon)}
+                                                            </p>
+                                                            {belowMinPurchase ? (
+                                                                <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                                                                    Mínimo de compra: ${appliedCoupon.minPurchase?.toLocaleString('es-AR')}
+                                                                </p>
+                                                            ) : couponSuccess ? (
+                                                                <p className="text-[11px] text-emerald-700 dark:text-emerald-400 truncate">
+                                                                    {couponSuccess}
+                                                                </p>
+                                                            ) : null}
+                                                        </div>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleRemoveCoupon}
+                                                        aria-label="Quitar cupón"
+                                                        className="p-1 rounded-lg text-slate-400 hover:text-red-500 hover:bg-white/60 dark:hover:bg-slate-800/60 transition-colors shrink-0"
+                                                    >
+                                                        <span className="material-symbols-outlined text-base">close</span>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <form onSubmit={handleApplyCoupon} className="space-y-2">
+                                                <div className="flex gap-2">
+                                                    <input
+                                                        id="coupon-code"
+                                                        type="text"
+                                                        value={couponInput}
+                                                        onChange={(e) => {
+                                                            setCouponInput(e.target.value.toUpperCase());
+                                                            if (couponError) setCouponError(null);
+                                                        }}
+                                                        placeholder="Ingresá tu código"
+                                                        disabled={isValidatingCoupon}
+                                                        className="flex-1 min-w-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3.5 py-2.5 text-sm font-semibold uppercase tracking-wide text-slate-900 dark:text-white placeholder:normal-case placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
+                                                    />
+                                                    <button
+                                                        type="submit"
+                                                        disabled={!couponInput.trim() || isValidatingCoupon}
+                                                        className="shrink-0 rounded-xl bg-slate-900 dark:bg-primary px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white hover:bg-slate-800 dark:hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                                                    >
+                                                        {isValidatingCoupon ? '...' : 'Aplicar'}
+                                                    </button>
+                                                </div>
+                                                {couponError && (
+                                                    <p className="flex items-center gap-1 text-xs font-medium text-red-500 dark:text-red-400">
+                                                        <span className="material-symbols-outlined text-[15px]">error</span>
+                                                        <span>{couponError}</span>
+                                                    </p>
+                                                )}
+                                            </form>
+                                        )}
+                                    </div>
+
                                     <div className="pt-4 border-t border-slate-100 dark:border-slate-700 space-y-3">
                                         <div className="flex justify-between items-center">
                                             <span className="text-slate-500 dark:text-slate-400 font-medium">Subtotal</span>
-                                            <span className="text-slate-900 dark:text-white font-bold">${totalPrice.toLocaleString('es-AR')}</span>
+                                            <span className="text-slate-900 dark:text-white font-bold">${subtotal.toLocaleString('es-AR')}</span>
                                         </div>
+                                        {discountAmount > 0 && appliedCoupon && (
+                                            <div className="flex justify-between items-center">
+                                                <span className="text-emerald-600 dark:text-emerald-400 font-medium text-sm">
+                                                    Descuento ({appliedCoupon.code})
+                                                </span>
+                                                <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                                    -${discountAmount.toLocaleString('es-AR')}
+                                                </span>
+                                            </div>
+                                        )}
                                         <div className="flex justify-between items-center">
                                             <span className="text-slate-500 dark:text-slate-400 font-medium">Envío</span>
                                             <span className="text-primary font-bold text-xs uppercase tracking-wider">A coordinar</span>
                                         </div>
                                         <div className="flex justify-between items-center pt-3 border-t-2 border-dashed border-slate-100 dark:border-slate-700">
                                             <span className="text-lg font-black text-slate-900 dark:text-white">Total</span>
-                                            <span className="text-2xl font-black text-primary">
-                                                ${totalPrice.toLocaleString('es-AR')}
-                                            </span>
+                                            <div className="flex flex-col items-end">
+                                                {discountAmount > 0 && (
+                                                    <span className="text-xs font-semibold text-slate-400 line-through">
+                                                        ${subtotal.toLocaleString('es-AR')}
+                                                    </span>
+                                                )}
+                                                <span className="text-2xl font-black text-primary">
+                                                    ${totalPrice.toLocaleString('es-AR')}
+                                                </span>
+                                            </div>
                                         </div>
                                     </div>
 

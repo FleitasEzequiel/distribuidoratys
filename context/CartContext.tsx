@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import { Coupon, calculateDiscount } from '@/lib/coupons';
 
 export interface CartItem {
     id: number;
@@ -16,7 +17,12 @@ interface CartContextType {
     updateQuantity: (id: number, delta: number) => void;
     removeItem: (id: number) => void;
     clearCart: () => void;
+    appliedCoupon: Coupon | null;
+    applyCoupon: (coupon: Coupon) => void;
+    removeCoupon: () => void;
     totalItems: number;
+    subtotal: number;
+    discountAmount: number;
     totalPrice: number;
 }
 
@@ -24,9 +30,10 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 
 export function CartProvider({ children }: { children: ReactNode }) {
     const [cart, setCart] = useState<CartItem[]>([]);
+    const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
     const [isInitialized, setIsInitialized] = useState(false);
 
-    // Load cart from localStorage on mount
+    // Load cart and coupon from localStorage on mount
     useEffect(() => {
         const savedCart = localStorage.getItem('tonzarCart');
         if (savedCart) {
@@ -34,6 +41,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
                 setCart(JSON.parse(savedCart));
             } catch (error) {
                 console.error('Error parsing cart from localStorage:', error);
+            }
+        }
+        const savedCoupon = localStorage.getItem('tonzarCoupon');
+        if (savedCoupon) {
+            try {
+                setAppliedCoupon(JSON.parse(savedCoupon));
+            } catch (error) {
+                console.error('Error parsing coupon from localStorage:', error);
             }
         }
         setIsInitialized(true);
@@ -47,8 +62,21 @@ export function CartProvider({ children }: { children: ReactNode }) {
             localStorage.setItem('tonzarCart', JSON.stringify(cart));
         } else {
             localStorage.removeItem('tonzarCart');
+            setAppliedCoupon(null);
+            localStorage.removeItem('tonzarCoupon');
         }
     }, [cart, isInitialized]);
+
+    // Sync applied coupon to localStorage
+    useEffect(() => {
+        if (!isInitialized) return;
+
+        if (appliedCoupon) {
+            localStorage.setItem('tonzarCoupon', JSON.stringify(appliedCoupon));
+        } else {
+            localStorage.removeItem('tonzarCoupon');
+        }
+    }, [appliedCoupon, isInitialized]);
 
     const addToCart = useCallback((product: Omit<CartItem, 'quantity'>) => {
         setCart((prevCart) => {
@@ -80,13 +108,39 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
     const clearCart = useCallback(() => {
         setCart([]);
+        setAppliedCoupon(null);
+    }, []);
+
+    const applyCoupon = useCallback((coupon: Coupon) => {
+        setAppliedCoupon(coupon);
+    }, []);
+
+    const removeCoupon = useCallback(() => {
+        setAppliedCoupon(null);
     }, []);
 
     const totalItems = cart.reduce((acc, item) => acc + item.quantity, 0);
-    const totalPrice = cart.reduce((acc, item) => acc + (item.price * item.quantity), 0);
+    const subtotal = cart.reduce((acc, item) => acc + (item.price * item.quantity), 0);
+    const discountAmount = calculateDiscount(appliedCoupon, subtotal);
+    const totalPrice = Math.max(0, subtotal - discountAmount);
 
     return (
-        <CartContext.Provider value={{ cart, addToCart, updateQuantity, removeItem, clearCart, totalItems, totalPrice }}>
+        <CartContext.Provider
+            value={{
+                cart,
+                addToCart,
+                updateQuantity,
+                removeItem,
+                clearCart,
+                appliedCoupon,
+                applyCoupon,
+                removeCoupon,
+                totalItems,
+                subtotal,
+                discountAmount,
+                totalPrice,
+            }}
+        >
             {children}
         </CartContext.Provider>
     );

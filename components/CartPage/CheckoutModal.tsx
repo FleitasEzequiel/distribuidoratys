@@ -2,17 +2,11 @@
 
 import React, { useState, useEffect } from "react";
 import { CartItem } from "@/context/CartContext";
+import { Coupon, formatCouponBenefit } from "@/lib/coupons";
+import { WHATSAPP_PHONE } from "@/lib/constants";
+import { crearPedido } from "@/app/(shop)/cart/actions";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-
-
-const handleWhatsAppRedirect = (producto: string, precio: number) => {
-    const telefono = "549113704786682"; // Tu número de administrador
-
-    const url = `https://wa.me/${telefono}`;
-
-    window.open(url, '_blank');
-};
 
 interface CheckoutModalProps {
     isOpen: boolean;
@@ -21,6 +15,9 @@ interface CheckoutModalProps {
     setDeliveryMethod: (method: 'pickup' | 'delivery') => void;
     cart: CartItem[];
     clearCart: () => void;
+    subtotal?: number;
+    discountAmount?: number;
+    appliedCoupon?: Coupon | null;
     totalPrice: number;
 }
 
@@ -31,8 +28,13 @@ export function CheckoutModal({
     setDeliveryMethod,
     cart,
     clearCart,
+    subtotal,
+    discountAmount = 0,
+    appliedCoupon = null,
     totalPrice
 }: CheckoutModalProps) {
+    const effectiveSubtotal = subtotal ?? totalPrice;
+    const hasDiscount = Boolean(appliedCoupon && discountAmount > 0);
     const [customerData, setCustomerData] = useState({
         firstName: '',
         lastName: '',
@@ -43,12 +45,18 @@ export function CheckoutModal({
         accountNumber: ''
     });
     const [isSuccess, setIsSuccess] = useState(false);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [savedOrderId, setSavedOrderId] = useState<number | null>(null);
     const [whatsappUrl, setWhatsappUrl] = useState('');
     const [logoBase64, setLogoBase64] = useState<string | null>(null);
 
     useEffect(() => {
         if (isOpen) {
             setIsSuccess(false);
+            setIsSubmitting(false);
+            setErrorMessage(null);
+            setSavedOrderId(null);
             setWhatsappUrl('');
 
             // Cargar logo en base64 para el PDF
@@ -66,16 +74,19 @@ export function CheckoutModal({
     }, [isOpen]);
 
     const handleClose = () => {
+        if (isSubmitting) return;
         if (isSuccess) {
             clearCart();
         }
         setIsSuccess(false);
+        setErrorMessage(null);
         onClose();
     };
 
     if (!isOpen) return null;
 
-    const handleDownloadPDF = () => {
+    const handleDownloadPDF = (orderIdOverride?: number | null) => {
+        const orderId = orderIdOverride ?? savedOrderId;
         const doc = new jsPDF();
 
         // Agregar logo si está disponible
@@ -86,20 +97,26 @@ export function CheckoutModal({
         // Título con el color primario (#1764bb)
         doc.setFontSize(20);
         doc.setTextColor(23, 100, 187);
-        doc.text("Pedido de Distribuidora TyS", logoBase64 ? 36 : 14, 24);
+        const pdfTitle = orderId
+            ? `Pedido #${orderId} - Distribuidora TyS`
+            : "Pedido de Distribuidora TyS";
+        doc.text(pdfTitle, logoBase64 ? 36 : 14, 24);
 
         // Volver a color de texto oscuro para los detalles (#0f172a - slate-900)
         doc.setTextColor(15, 23, 42);
-        doc.setFontSize(12);
+        doc.setFontSize(11);
         let currentY = 36;
-        doc.text(`Cliente: ${customerData.firstName} ${customerData.lastName}`, 14, currentY); currentY += 7;
-        doc.text(`DNI: ${customerData.document}`, 14, currentY); currentY += 7;
+        doc.text(`Fecha: ${new Date().toLocaleDateString('es-AR')}`, 14, currentY); currentY += 7;
+        doc.text(`Cliente: ${customerData.firstName} ${customerData.lastName}`.trim(), 14, currentY); currentY += 7;
+        if (customerData.document) {
+            doc.text(`DNI: ${customerData.document}`, 14, currentY); currentY += 7;
+        }
         doc.text(`Tel: ${customerData.phone}`, 14, currentY); currentY += 7;
         if (customerData.accountNumber) {
             doc.text(`Nº de Cuenta: ${customerData.accountNumber}`, 14, currentY); currentY += 7;
         }
         doc.text(`Entrega: ${deliveryMethod === 'pickup' ? 'Retiro en local' : 'Envío a domicilio'}`, 14, currentY); currentY += 7;
-        if (deliveryMethod === 'delivery') {
+        if (deliveryMethod === 'delivery' && customerData.address) {
             doc.text(`Dirección: ${customerData.address}`, 14, currentY); currentY += 7;
         }
         if (customerData.notes) {
@@ -121,6 +138,14 @@ export function CheckoutModal({
             tableRows.push(itemData);
         });
 
+        const tableFoot: string[][] = hasDiscount && appliedCoupon
+            ? [
+                ["", "", "Subtotal:", `$${effectiveSubtotal.toLocaleString('es-AR')}`],
+                ["", "", `Descuento (${appliedCoupon.code}):`, `-$${discountAmount.toLocaleString('es-AR')}`],
+                ["", "", "Total Final:", `$${totalPrice.toLocaleString('es-AR')}`],
+            ]
+            : [["", "", "Total:", `$${totalPrice.toLocaleString('es-AR')}`]];
+
         autoTable(doc, {
             head: [tableColumn],
             body: tableRows,
@@ -128,51 +153,113 @@ export function CheckoutModal({
             theme: 'grid',
             headStyles: { fillColor: [23, 100, 187] }, // Color primario (#1764bb)
             styles: { fontSize: 10, cellPadding: 3 },
-            foot: [["", "", "Total:", `$${totalPrice.toLocaleString('es-AR')}`]],
+            foot: tableFoot,
             footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' }
         });
 
-        doc.save(`Pedido_${customerData.firstName}_${customerData.lastName}.pdf`);
+        const safeName = `${customerData.firstName}_${customerData.lastName}`.trim().replace(/\s+/g, '_') || 'Cliente';
+        const fileName = orderId ? `Pedido_${orderId}_${safeName}.pdf` : `Pedido_${safeName}.pdf`;
+        doc.save(fileName);
     };
 
-    const handleConfirm = () => {
-        // En un caso real, el número de teléfono de la tienda debería estar aquí
-        const STORE_PHONE = "5493704786682";
+    const handleConfirm = async () => {
+        if (isSubmitting) return;
 
-        handleDownloadPDF();
-
-        let message = `*PEDIDO DE DISTRIBUIDORA TyS*\n\n`;
-        message += `*Cliente:* ${customerData.firstName} ${customerData.lastName}\n`;
-        message += `*DNI:* ${customerData.document}\n`;
-        message += `*Tel:* ${customerData.phone}\n`;
-        if (customerData.accountNumber) {
-            message += `*Nº de Cuenta:* ${customerData.accountNumber}\n`;
+        if (!customerData.firstName.trim()) {
+            setErrorMessage('Por favor, ingresá tu nombre.');
+            return;
         }
-        message += `*Entrega:* ${deliveryMethod === 'pickup' ? 'Retiro en local' : 'Envío a domicilio'}\n`;
-        if (deliveryMethod === 'delivery') {
-            message += `*Dirección:* ${customerData.address}\n`;
+        if (!customerData.phone.trim()) {
+            setErrorMessage('Por favor, ingresá un teléfono de contacto.');
+            return;
         }
-        if (customerData.notes) {
-            message += `*Notas:* ${customerData.notes}\n`;
+        if (deliveryMethod === 'delivery' && !customerData.address.trim()) {
+            setErrorMessage('Por favor, ingresá la dirección de envío.');
+            return;
         }
 
-        message += `\n*(Se generó y descargó un PDF con el detalle. Puedes adjuntarlo en este chat si lo deseas)*\n`;
+        setIsSubmitting(true);
+        setErrorMessage(null);
 
-        message += `\n*Detalle del Pedido:*\n`;
-        cart.forEach(item => {
-            message += `- ${item.title} (x${item.quantity}): $${(item.price * item.quantity).toLocaleString('es-AR')}\n`;
-        });
+        try {
+            const orderResult = await crearPedido({
+                customer: {
+                    firstName: customerData.firstName,
+                    lastName: customerData.lastName,
+                    document: customerData.document,
+                    phone: customerData.phone,
+                    accountNumber: customerData.accountNumber,
+                    address: customerData.address,
+                    notes: customerData.notes,
+                },
+                deliveryMethod,
+                items: cart.map((item) => ({
+                    id: item.id,
+                    title: item.title,
+                    price: item.price,
+                    quantity: item.quantity,
+                })),
+                couponCode: appliedCoupon?.code || null,
+            });
 
-        message += `\n*Total: $${totalPrice.toLocaleString('es-AR')}*`;
+            if (!orderResult.success) {
+                setErrorMessage(orderResult.message || 'No se pudo guardar el pedido. Intentá nuevamente.');
+                return;
+            }
 
-        const encodedMessage = encodeURIComponent(message);
-        setWhatsappUrl(`https://wa.me/${STORE_PHONE}?text=${encodedMessage}`);
-        setIsSuccess(true);
+            const newOrderId = orderResult.orderId ?? null;
+            setSavedOrderId(newOrderId);
+
+            handleDownloadPDF(newOrderId);
+
+            let message = newOrderId
+                ? `*PEDIDO #${newOrderId} - DISTRIBUIDORA TyS*\n\n`
+                : `*PEDIDO DE DISTRIBUIDORA TyS*\n\n`;
+            message += `*Cliente:* ${customerData.firstName} ${customerData.lastName}`.trim() + `\n`;
+            if (customerData.document) {
+                message += `*DNI:* ${customerData.document}\n`;
+            }
+            message += `*Tel:* ${customerData.phone}\n`;
+            if (customerData.accountNumber) {
+                message += `*Nº de Cuenta:* ${customerData.accountNumber}\n`;
+            }
+            message += `*Entrega:* ${deliveryMethod === 'pickup' ? 'Retiro en local' : 'Envío a domicilio'}\n`;
+            if (deliveryMethod === 'delivery' && customerData.address) {
+                message += `*Dirección:* ${customerData.address}\n`;
+            }
+            if (customerData.notes) {
+                message += `*Notas:* ${customerData.notes}\n`;
+            }
+
+            message += `\n*(Se generó y descargó un PDF con el detalle. Puedes adjuntarlo en este chat si lo deseas)*\n`;
+
+            message += `\n*Detalle del Pedido:*\n`;
+            cart.forEach(item => {
+                message += `- ${item.title} (x${item.quantity}): $${(item.price * item.quantity).toLocaleString('es-AR')}\n`;
+            });
+
+            if (hasDiscount && appliedCoupon) {
+                message += `\n*Subtotal:* $${effectiveSubtotal.toLocaleString('es-AR')}`;
+                message += `\n*Cupón (${appliedCoupon.code} - ${formatCouponBenefit(appliedCoupon)}):* -$${discountAmount.toLocaleString('es-AR')}`;
+                message += `\n*Total Final: $${totalPrice.toLocaleString('es-AR')}*`;
+            } else {
+                message += `\n*Total: $${totalPrice.toLocaleString('es-AR')}*`;
+            }
+
+            const encodedMessage = encodeURIComponent(message);
+            setWhatsappUrl(`https://wa.me/${WHATSAPP_PHONE}?text=${encodedMessage}`);
+            setIsSuccess(true);
+        } catch {
+            setErrorMessage('Error de conexión al guardar el pedido. Intentá nuevamente.');
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         const { name, value } = e.target;
         setCustomerData((prev: typeof customerData) => ({ ...prev, [name]: value }));
+        if (errorMessage) setErrorMessage(null);
     };
 
     return (
@@ -186,12 +273,14 @@ export function CheckoutModal({
                                 <span className="material-symbols-outlined text-green-600 dark:text-green-400 text-3xl">check_circle</span>
                             </div>
                             <div>
-                                <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">¡Pedido generado con éxito!</h3>
+                                <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">
+                                    {savedOrderId ? `¡Pedido #${savedOrderId} registrado con éxito!` : '¡Pedido generado con éxito!'}
+                                </h3>
                                 <p className="text-slate-600 dark:text-slate-300">
-                                    Tu recibo se está descargando en este momento. Por favor, envíanos un mensaje por WhatsApp adjuntando el recibo descargado para coordinar el pago y la entrega.
+                                    Tu pedido ya quedó guardado y tu recibo se está descargando en este momento. Por favor, envíanos un mensaje por WhatsApp adjuntando el recibo descargado para coordinar el pago y la entrega.
                                 </p>
                                 <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">
-                                    ¿Tu recibo no se descargó? <button onClick={handleDownloadPDF} className="font-semibold text-primary hover:underline hover:text-primary/80 transition-colors">Descargar de nuevo</button>
+                                    ¿Tu recibo no se descargó? <button onClick={() => handleDownloadPDF()} className="font-semibold text-primary hover:underline hover:text-primary/80 transition-colors">Descargar de nuevo</button>
                                 </p>
                             </div>
                             <div className="pt-4 flex flex-col gap-3 sm:flex-row sm:justify-center">
@@ -399,19 +488,56 @@ export function CheckoutModal({
                                         ></textarea>
                                     </div>
                                 </div>
+
+                                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-4 border border-slate-100 dark:border-slate-800 space-y-1.5 text-sm">
+                                    {hasDiscount && appliedCoupon && (
+                                        <>
+                                            <div className="flex justify-between text-slate-500 dark:text-slate-400">
+                                                <span>Subtotal</span>
+                                                <span>${effectiveSubtotal.toLocaleString('es-AR')}</span>
+                                            </div>
+                                            <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
+                                                <span>Descuento ({appliedCoupon.code})</span>
+                                                <span>-${discountAmount.toLocaleString('es-AR')}</span>
+                                            </div>
+                                        </>
+                                    )}
+                                    <div className="flex justify-between items-center font-black text-base text-slate-900 dark:text-white pt-1">
+                                        <span>Total a pagar</span>
+                                        <span className="text-primary">${totalPrice.toLocaleString('es-AR')}</span>
+                                    </div>
+                                </div>
+
+                                {errorMessage && (
+                                    <div className="flex items-start gap-2.5 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/60 p-3.5 text-sm text-red-700 dark:text-red-300">
+                                        <span className="material-symbols-outlined text-lg shrink-0 mt-0.5">error</span>
+                                        <p className="font-medium leading-snug">{errorMessage}</p>
+                                    </div>
+                                )}
                             </div>
                             <div className="bg-slate-50 dark:bg-slate-800/50 px-4 py-4 sm:flex sm:flex-row-reverse sm:px-6 gap-3 border-t border-slate-100 dark:border-slate-800 transition-colors">
                                 <button
                                     onClick={handleConfirm}
-                                    className="inline-flex w-full justify-center rounded-lg bg-primary px-3 py-3 text-sm font-bold text-white shadow-sm hover:bg-primary/90 sm:w-auto transition-all items-center gap-2"
+                                    disabled={isSubmitting}
+                                    className="inline-flex w-full justify-center rounded-lg bg-primary px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-primary/90 disabled:opacity-60 disabled:cursor-not-allowed sm:w-auto transition-all items-center gap-2"
                                     type="button"
                                 >
-                                    <span>Confirmar y enviar</span>
-                                    <span className="material-symbols-outlined text-lg">send</span>
+                                    {isSubmitting ? (
+                                        <>
+                                            <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
+                                            <span>Guardando pedido...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <span>Confirmar y enviar</span>
+                                            <span className="material-symbols-outlined text-lg">send</span>
+                                        </>
+                                    )}
                                 </button>
                                 <button
                                     onClick={handleClose}
-                                    className="mt-3 inline-flex w-full justify-center rounded-lg bg-white dark:bg-slate-800 px-3 py-3 text-sm font-semibold text-slate-900 dark:text-white shadow-sm ring-1 ring-inset ring-slate-300 dark:ring-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 sm:mt-0 sm:w-auto transition-colors"
+                                    disabled={isSubmitting}
+                                    className="mt-3 inline-flex w-full justify-center rounded-lg bg-white dark:bg-slate-800 px-3 py-3 text-sm font-semibold text-slate-900 dark:text-white shadow-sm ring-1 ring-inset ring-slate-300 dark:ring-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-60 sm:mt-0 sm:w-auto transition-colors"
                                     type="button"
                                 >
                                     Cancelar
