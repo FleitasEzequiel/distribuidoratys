@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/client';
 import { Coupon, DEFAULT_COUPONS, calculateDiscount } from '@/lib/coupons';
 import { CreateOrderInput, CreateOrderResult, OrderStatus } from '@/lib/orders';
+import { isAuthenticated } from '@/lib/auth';
 
 export interface ValidateCouponResult {
     valid: boolean;
@@ -89,6 +90,11 @@ export async function validateCouponCode(rawCode: string, subtotal: number): Pro
 
 export async function crearPedido(input: CreateOrderInput): Promise<CreateOrderResult> {
     try {
+        const allowed = await isAuthenticated('shop');
+        if (!allowed) {
+            return { success: false, message: 'Sesión expirada. Ingresá nuevamente la contraseña de la tienda.' };
+        }
+
         if (!input.items || input.items.length === 0) {
             return { success: false, message: 'El carrito está vacío.' };
         }

@@ -13,6 +13,7 @@ export default function CartPage() {
     const {
         cart,
         updateQuantity,
+        updateItemNote,
         removeItem,
         totalItems,
         subtotal,
@@ -102,51 +103,96 @@ export default function CartPage() {
                             {/* Left Column: Product List */}
                             <div className="flex-1 space-y-6">
                                 {cart.map((item) => (
-                                    <div key={item.id} className="group relative flex flex-col sm:flex-row items-center gap-6 p-4 rounded-2xl bg-white dark:bg-slate-800 shadow-sm border border-slate-100 dark:border-slate-700 hover:border-primary/20 transition-all duration-300">
+                                    <div key={item.id} className="group relative flex flex-col gap-4 p-4 rounded-2xl bg-white dark:bg-slate-800 shadow-sm border border-slate-100 dark:border-slate-700 hover:border-primary/20 transition-all duration-300">
                                         {/* Remove Button */}
                                         <button
                                             onClick={() => removeItem(item.id)}
+                                            aria-label={`Quitar ${item.title}`}
                                             className="absolute top-4 right-4 text-slate-400 hover:text-red-500 transition-colors p-2 rounded-full hover:bg-slate-50 dark:hover:bg-slate-700"
                                         >
                                             <span className="material-symbols-outlined text-xl">close</span>
                                         </button>
 
-                                        {/* Image */}
-                                        <div className="relative shrink-0 overflow-hidden rounded-xl size-24 bg-slate-50 dark:bg-slate-900">
-                                            <Image fill alt={item.title} className="object-cover object-center group-hover:scale-105 transition-transform duration-500" src={`https://xjbifzftvlakgoyrnxrz.supabase.co/storage/v1/object/public/Distribuidora%20TyS/${item.id}.png`} />
-                                        </div>
-
-                                        {/* Details */}
-                                        <div className="flex-1 min-w-0">
-                                            <h3 className="text-lg font-bold text-slate-900 dark:text-white truncate mb-0.5">{item.title}</h3>
-                                            <p className="text-sm text-slate-500 dark:text-slate-400 line-clamp-1 mb-2">{item.description}</p>
-                                            <p className="text-base font-black text-primary">
-                                                ${item.price.toLocaleString('es-AR')}
-                                            </p>
-                                        </div>
-
-                                        {/* Quantity & Subtotal */}
-                                        <div className="flex flex-col items-end gap-3 shrink-0 pr-10">
-                                            <div className="flex items-center rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1">
-                                                <button
-                                                    onClick={() => updateQuantity(item.id, -1)}
-                                                    className="size-8 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-800 hover:text-primary transition-all shadow-none hover:shadow-sm"
-                                                >
-                                                    <span className="material-symbols-outlined text-sm font-bold">remove</span>
-                                                </button>
-                                                <span className="w-10 text-center text-slate-900 dark:text-white font-bold text-sm">
-                                                    {item.quantity}
-                                                </span>
-                                                <button
-                                                    onClick={() => updateQuantity(item.id, 1)}
-                                                    className="size-8 flex items-center justify-center rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-white transition-all shadow-none hover:shadow-sm"
-                                                >
-                                                    <span className="material-symbols-outlined text-sm font-bold">add</span>
-                                                </button>
+                                        <div className="flex flex-col sm:flex-row items-center gap-6">
+                                            {/* Image */}
+                                            <div className="relative shrink-0 overflow-hidden rounded-xl size-24 bg-slate-50 dark:bg-slate-900">
+                                                <Image fill alt={item.title} className="object-cover object-center group-hover:scale-105 transition-transform duration-500" src={`https://xjbifzftvlakgoyrnxrz.supabase.co/storage/v1/object/public/Distribuidora%20TyS/${item.id}.png`} />
                                             </div>
-                                            <p className="text-xs font-medium text-slate-400 dark:text-slate-500">
-                                                Subtotal: <span className="text-slate-900 dark:text-white font-bold">${(item.price * item.quantity).toLocaleString('es-AR')}</span>
-                                            </p>
+
+                                            {/* Details */}
+                                            <div className="flex-1 min-w-0 w-full sm:w-auto">
+                                                <h3 className="text-lg font-bold text-slate-900 dark:text-white truncate mb-0.5 pr-8 sm:pr-0">{item.title}</h3>
+                                                <p className="text-sm text-slate-500 dark:text-slate-400 line-clamp-1 mb-2">{item.description}</p>
+                                                <p className="text-base font-black text-primary">
+                                                    ${item.price.toLocaleString('es-AR')}
+                                                </p>
+                                            </div>
+
+                                            {/* Quantity & Subtotal */}
+                                            <div className="flex flex-col items-end gap-3 shrink-0 sm:pr-10 w-full sm:w-auto">
+                                                <div className="flex items-center rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1">
+                                                    <button
+                                                        onClick={() => updateQuantity(item.id, -1)}
+                                                        className="size-8 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-800 hover:text-primary transition-all shadow-none hover:shadow-sm"
+                                                    >
+                                                        <span className="material-symbols-outlined text-sm font-bold">remove</span>
+                                                    </button>
+                                                    <span className="w-10 text-center text-slate-900 dark:text-white font-bold text-sm">
+                                                        {item.quantity}
+                                                    </span>
+                                                    <button
+                                                        onClick={() => updateQuantity(item.id, 1)}
+                                                        disabled={
+                                                            item.stock !== null &&
+                                                            item.stock !== undefined &&
+                                                            item.stock > 0 &&
+                                                            item.quantity >= item.stock
+                                                        }
+                                                        className="size-8 flex items-center justify-center rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-none hover:shadow-sm"
+                                                    >
+                                                        <span className="material-symbols-outlined text-sm font-bold">add</span>
+                                                    </button>
+                                                </div>
+                                                {item.stock !== null &&
+                                                    item.stock !== undefined &&
+                                                    item.stock > 0 &&
+                                                    item.quantity >= item.stock && (
+                                                        <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                                                            Máx. disponible: {item.stock} un.
+                                                        </p>
+                                                    )}
+                                                <p className="text-xs font-medium text-slate-400 dark:text-slate-500">
+                                                    Subtotal: <span className="text-slate-900 dark:text-white font-bold">${(item.price * item.quantity).toLocaleString('es-AR')}</span>
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        {/* Nota / aclaración por producto */}
+                                        <div className="pt-3 border-t border-slate-100 dark:border-slate-700/70">
+                                            <div className="relative flex items-center">
+                                                <span className="material-symbols-outlined pointer-events-none absolute left-3 text-[18px] text-slate-400 dark:text-slate-500">
+                                                    edit_note
+                                                </span>
+                                                <input
+                                                    type="text"
+                                                    maxLength={200}
+                                                    value={item.note || ''}
+                                                    onChange={(e) => updateItemNote(item.id, e.target.value)}
+                                                    placeholder="Agregar nota o aclaración para este producto (ej: color, tamaño, preferencia)..."
+                                                    aria-label={`Nota o aclaración para ${item.title}`}
+                                                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 py-2 pl-9 pr-8 text-xs sm:text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-primary focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
+                                                />
+                                                {item.note && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => updateItemNote(item.id, '')}
+                                                        aria-label={`Borrar nota de ${item.title}`}
+                                                        className="absolute right-2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+                                                    >
+                                                        <span className="material-symbols-outlined text-[16px]">close</span>
+                                                    </button>
+                                                )}
+                                            </div>
                                         </div>
                                     </div>
                                 ))}
@@ -164,10 +210,15 @@ export default function CartPage() {
 
                                     <div className="space-y-4 max-h-[250px] overflow-y-auto pr-2 custom-scrollbar">
                                         {cart.map((item) => (
-                                            <div key={item.id} className="flex justify-between items-center text-sm">
+                                            <div key={item.id} className="flex justify-between items-start text-sm">
                                                 <div className="flex flex-col min-w-0 pr-4">
                                                     <span className="text-slate-700 dark:text-slate-300 font-medium truncate">{item.title}</span>
                                                     <span className="text-slate-400 dark:text-slate-500 text-xs">x{item.quantity} un.</span>
+                                                    {item.note?.trim() && (
+                                                        <span className="text-[11px] text-primary/90 dark:text-sky-400 truncate mt-0.5">
+                                                            Nota: {item.note.trim()}
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 <span className="font-bold text-slate-900 dark:text-white shrink-0">
                                                     ${(item.price * item.quantity).toLocaleString('es-AR')}

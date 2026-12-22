@@ -1,18 +1,22 @@
 import React, { Suspense } from "react";
 import getProducts, { getCategorias } from "@/lib/ProductServices";
 import { getOrders } from "@/lib/OrderServices";
+import { getCoupons } from "@/lib/CouponServices";
 import { AdminInventory } from "@/components/Admin/AdminInventory";
 import { AdminFilters } from "@/components/Admin/AdminFilters";
 import { AdminOrders } from "@/components/Admin/AdminOrders";
+import { AdminCoupons } from "@/components/Admin/AdminCoupons";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { PasswordGate } from "@/components/PasswordGate";
+import { LogoutButton } from "@/components/LogoutButton";
+import { isAuthenticated } from "@/lib/auth";
+import { StockFilter } from "@/lib/stock";
 import Image from "next/image";
 import Link from "next/link";
 
-export default async function AdminPage(props: {
+export default function AdminPage(props: {
     searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-    const { data: categories } = await getCategorias();
-
     return (
         <div className="bg-background dark:bg-slate-900 font-display text-slate-900 dark:text-slate-100 antialiased transition-colors duration-200 min-h-screen">
             <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-background dark:bg-slate-900">
@@ -32,7 +36,7 @@ export default async function AdminPage(props: {
                                 Distribuidora T&S
                             </span>
                         </Link>
-                        <div className="flex items-center gap-4">
+                        <div className="flex items-center gap-3 sm:gap-4">
                             <Link
                                 href="/"
                                 className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#3994ef] dark:text-slate-400 transition-colors"
@@ -41,6 +45,9 @@ export default async function AdminPage(props: {
                                 Ver tienda
                             </Link>
                             <ThemeToggle />
+                            <Suspense fallback={null}>
+                                <AdminHeaderLogout />
+                            </Suspense>
                         </div>
                     </div>
                 </header>
@@ -54,7 +61,7 @@ export default async function AdminPage(props: {
                             </div>
                         }
                     >
-                        <AdminContent searchParams={props.searchParams} categories={categories} />
+                        <AdminContent searchParams={props.searchParams} />
                     </Suspense>
                 </main>
 
@@ -69,15 +76,53 @@ export default async function AdminPage(props: {
     );
 }
 
+async function AdminHeaderLogout() {
+    const allowed = await isAuthenticated("admin");
+    if (!allowed) return null;
+    return <LogoutButton scope="admin" />;
+}
+
 async function AdminContent({
     searchParams,
-    categories,
 }: {
     searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
-    categories: { id: number; nombre: string }[];
 }) {
-    const params = await searchParams;
-    const activeTab = params.tab === "pedidos" ? "pedidos" : "inventario";
+    const allowed = await isAuthenticated("admin");
+
+    if (!allowed) {
+        return (
+            <>
+                {/* Fondo visual del panel difuminado detrás de la tarjeta de acceso */}
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none select-none space-y-6 opacity-40"
+                >
+                    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                        {Array.from({ length: 4 }).map((_, i) => (
+                            <div
+                                key={i}
+                                className="h-24 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/60"
+                            />
+                        ))}
+                    </div>
+                    <div className="h-96 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/60" />
+                </div>
+                <PasswordGate scope="admin" />
+            </>
+        );
+    }
+
+    const [{ data: categories }, params] = await Promise.all([
+        getCategorias(),
+        searchParams,
+    ]);
+
+    const activeTab =
+        params.tab === "pedidos"
+            ? "pedidos"
+            : params.tab === "cupones"
+              ? "cupones"
+              : "inventario";
     const page = params.page ? Number(params.page) : 1;
 
     if (activeTab === "pedidos") {
@@ -103,11 +148,34 @@ async function AdminContent({
         );
     }
 
+    if (activeTab === "cupones") {
+        const [couponsResult, ordersSummary] = await Promise.all([
+            getCoupons(),
+            getOrders(undefined, 1),
+        ]);
+
+        return (
+            <>
+                <AdminTabs activeTab="cupones" pendingCount={ordersSummary.statusCounts.Pendiente} />
+                <AdminCoupons
+                    initialCoupons={couponsResult.data}
+                    missingTable={couponsResult.missingTable}
+                    errorMessage={couponsResult.errorMessage}
+                />
+            </>
+        );
+    }
+
     const category = params.categoria ? Number(params.categoria) : undefined;
     const search = params.search ? String(params.search) : undefined;
+    const rawStock = typeof params.stock === "string" ? params.stock : "all";
+    const stockFilter: StockFilter =
+        rawStock === "in_stock" || rawStock === "low_stock" || rawStock === "out_of_stock"
+            ? rawStock
+            : "all";
 
     const [products, ordersSummary] = await Promise.all([
-        getProducts(category, page, search),
+        getProducts(category, page, search, stockFilter),
         getOrders(undefined, 1),
     ]);
 
@@ -121,6 +189,11 @@ async function AdminContent({
                 currentPage={page}
                 totalCount={products.count || 0}
                 categories={categories}
+                stockSummary={products.stockSummary}
+                missingStockColumn={products.missingStockColumn}
+                currentStockFilter={stockFilter}
+                currentCategory={category}
+                currentSearch={search}
             />
         </>
     );
@@ -130,14 +203,14 @@ function AdminTabs({
     activeTab,
     pendingCount,
 }: {
-    activeTab: "inventario" | "pedidos";
+    activeTab: "inventario" | "pedidos" | "cupones";
     pendingCount: number;
 }) {
     return (
-        <div className="mb-8 flex items-center gap-2 border-b border-slate-200 dark:border-slate-800">
+        <div className="mb-8 flex items-center gap-2 overflow-x-auto border-b border-slate-200 dark:border-slate-800">
             <Link
                 href="/admin"
-                className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${activeTab === "inventario"
+                className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${activeTab === "inventario"
                         ? "border-[#3994ef] text-[#3994ef]"
                         : "border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                     }`}
@@ -147,7 +220,7 @@ function AdminTabs({
             </Link>
             <Link
                 href="/admin?tab=pedidos"
-                className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${activeTab === "pedidos"
+                className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${activeTab === "pedidos"
                         ? "border-[#3994ef] text-[#3994ef]"
                         : "border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                     }`}
@@ -159,6 +232,16 @@ function AdminTabs({
                         {pendingCount}
                     </span>
                 )}
+            </Link>
+            <Link
+                href="/admin?tab=cupones"
+                className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${activeTab === "cupones"
+                        ? "border-[#3994ef] text-[#3994ef]"
+                        : "border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                    }`}
+            >
+                <span className="material-symbols-outlined text-[19px]">local_offer</span>
+                Cupones
             </Link>
         </div>
     );

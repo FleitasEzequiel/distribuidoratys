@@ -129,8 +129,11 @@ export function CheckoutModal({
         const tableRows: any[] = [];
 
         cart.forEach(item => {
+            const titleWithNote = item.note?.trim()
+                ? `${item.title}\nNota: ${item.note.trim()}`
+                : item.title;
             const itemData = [
-                item.title,
+                titleWithNote,
                 item.quantity.toString(),
                 `$${item.price.toLocaleString('es-AR')}`,
                 `$${(item.price * item.quantity).toLocaleString('es-AR')}`
@@ -198,6 +201,7 @@ export function CheckoutModal({
                     title: item.title,
                     price: item.price,
                     quantity: item.quantity,
+                    note: item.note?.trim() || undefined,
                 })),
                 couponCode: appliedCoupon?.code || null,
             });
@@ -236,6 +240,9 @@ export function CheckoutModal({
             message += `\n*Detalle del Pedido:*\n`;
             cart.forEach(item => {
                 message += `- ${item.title} (x${item.quantity}): $${(item.price * item.quantity).toLocaleString('es-AR')}\n`;
+                if (item.note?.trim()) {
+                    message += `  _Nota: ${item.note.trim()}_\n`;
+                }
             });
 
             if (hasDiscount && appliedCoupon) {

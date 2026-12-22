@@ -6,6 +6,7 @@ interface EditProductFormProps {
         nombre: string;
         categoria: string;
         precio: number;
+        stock?: number | null;
         descripcion: string;
         imagen: string;
     } | null;
@@ -36,6 +37,7 @@ export const EditProductForm: React.FC<EditProductFormProps> = ({ product, isNew
                 nombre: product.nombre || "",
                 categoria: currentCatId,
                 precio: product.precio || 0,
+                stock: product.stock !== undefined && product.stock !== null ? Number(product.stock) : 10,
                 descripcion: product.descripcion || "",
                 imagen: product.imagen || ""
             });
@@ -51,6 +53,7 @@ export const EditProductForm: React.FC<EditProductFormProps> = ({ product, isNew
             'product-name': 'nombre',
             'category': 'categoria',
             'price': 'precio',
+            'stock': 'stock',
             'description': 'descripcion'
         };
 
@@ -59,6 +62,9 @@ export const EditProductForm: React.FC<EditProductFormProps> = ({ product, isNew
 
         if (id === 'price') {
             finalValue = value === "" ? 0 : parseFloat(value);
+            if (isNaN(finalValue)) finalValue = 0;
+        } else if (id === 'stock') {
+            finalValue = value === "" ? 0 : Math.max(0, Math.floor(Number(value)));
             if (isNaN(finalValue)) finalValue = 0;
         } else if (id === 'category') {
             finalValue = Number(value);
@@ -143,8 +149,8 @@ export const EditProductForm: React.FC<EditProductFormProps> = ({ product, isNew
                     </div>
                     {/* Campos del Formulario */}
                     <div className="flex flex-1 flex-col gap-6">
-                        <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
-                            <div className="flex flex-col gap-1.5">
+                        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                            <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-1">
                                 <label className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400" htmlFor="product-name">Nombre del Producto</label>
                                 <input
                                     className="block w-full rounded-lg border-slate-300 bg-white px-4 py-2 text-sm text-slate-900 shadow-sm focus:border-[#3994ef] focus:ring-1 focus:ring-[#3994ef] dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-[#3994ef]"
@@ -178,6 +184,20 @@ export const EditProductForm: React.FC<EditProductFormProps> = ({ product, isNew
                                     type="number"
                                     required
                                     value={formData.precio}
+                                    onChange={handleChange}
+                                />
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400" htmlFor="stock">Stock (unidades)</label>
+                                <input
+                                    className="block w-full rounded-lg border-slate-300 bg-white px-4 py-2 text-sm text-slate-900 shadow-sm focus:border-[#3994ef] focus:ring-1 focus:ring-[#3994ef] dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-[#3994ef]"
+                                    id="stock"
+                                    placeholder="0"
+                                    min="0"
+                                    step="1"
+                                    type="number"
+                                    required
+                                    value={formData.stock}
                                     onChange={handleChange}
                                 />
                             </div>
